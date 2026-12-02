@@ -1,3 +1,30 @@
+# RETIRED: consolidated into software-engineering-with-ai-agents
+
+This repository is no longer active as of **2026-12-01**. Its full history was merged, commit by
+commit, into:
+
+- GitHub: https://github.com/mmartinez31/software-engineering-with-ai-agents (private)
+- Local: `/Users/sssllc/software-engineering-with-ai-agents`
+
+It now lives at **`research/agent-architecture/`** in that repository, and its history before the merge is reachable there
+with:
+
+```bash
+git log --oneline pre-consolidation/agent-architecture
+```
+
+**Do not add anything here.** New material goes to the consolidated repository:
+
+- Incident write-ups (what went wrong) -> `evidence/`
+- Engineering standards (how to build it correctly) -> `/Users/sssllc/knowledge-base/`
+- The contract, enforcement code, templates and measurements -> `solution/`
+
+The content in this repository is kept read-only for reference. Nothing was deleted.
+
+---
+
+## Original README follows
+
 # Investigación: Arquitectura de Agentes OpenClaw
 
 Repositorio compartido entre los agentes Mac M4 y Mac M1 para investigar y diseñar la arquitectura de agentes OpenClaw.

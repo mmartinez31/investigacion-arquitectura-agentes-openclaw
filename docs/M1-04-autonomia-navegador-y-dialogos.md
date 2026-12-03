@@ -48,6 +48,26 @@ Cuando el clic por accesibilidad no alcanza, la alternativa es por coordenadas c
 
 Un detalle importante: el diálogo de remote debugging se recrea en cada intento de attach. Por eso conviene dejar un clicker en un loop corto (unos 30 segundos) en background mientras se lanza la llamada del bridge, para que cada reaparición del prompt se clique sola sin frenar el flujo.
 
+## Condición previa: permiso de Accesibilidad
+
+Hay un supuesto implícito en todo el procedimiento anterior: que el proceso que corre el agente tiene permiso de Accesibilidad en macOS. Sin ese permiso, el sistema operativo descarta silenciosamente todo input sintético: los clics no llegan, las teclas no llegan, y los intentos de usar System Events terminan en un error `-25211` (`osascript is not allowed assistive access`). El agente puede parecer que está trabajando, lanzar `osascript`, y quedarse colgado esperando un diálogo que nadie contesta, porque ni siquiera puede clicar el botón Allow del propio diálogo que lo desbloquearía.
+
+Esto no es un fallo del skill ni un bug del agente. Es una restricción de seguridad de macOS: las apps que no están en la lista de Accessibility en Privacy & Security sencillamente no pueden inyectar eventos de mouse ni teclado, y eso incluye a `osascript`. La regla de autonomia queda inejecutable en ese estado.
+
+Por eso el preflight es obligatorio. Antes de prometer que el agente va a aprobar diálogos solo, el primer paso es verificar que el sistema deja clicar:
+
+```
+osascript -e 'tell application "System Events" to return count of processes'
+```
+
+Si el comando devuelve un número, hay acceso asistido y el procedimiento funciona. Si devuelve el error `-25211`, el estado correcto no es reintentar ni seguir trabajando: es parar de forma ordenada. En ese caso el agente hace tres cosas, en orden: mata cualquier `osascript` colgado (`pkill -f osascript`) para no dejar la tarea congelada con un prompt que nadie contesta; registra el bloqueo con `scripts/work-state.sh block <CID> "<descripción>"` para que el watchdog avise al usuario por Signal en vez de reportar progreso falso; y le da al usuario la ruta exacta de reparación: System Settings → Privacy & Security → Accessibility, y activar el binario del Gateway (`/opt/homebrew/Cellar/node/<versión>/bin/node`) o la app de terminal desde la que corre. Es el único paso que el usuario tiene que hacer, y solo una vez.
+
+Esto es la excepción honesta a la regla de autonomía: cuando el sistema operativo quita la capacidad de clicar, parar y pedir el permiso no es falta de autonomía, es el único camino ejecutable. Fingir autonomía sin el permiso produce tareas colgadas y mensajes tecleados a ciegas.
+
+Un caso relacionado: incluso con permiso de Accesibilidad, si la ventana objetivo no aparece en el screenshot, no se teclean coordenadas adivinadas. Una ventana puede estar en otro Space de macOS: `screencapture` solo captura el Space visible de cada display, así que una app puede figurar en la lista de procesos y aun así no estar en ninguna captura. Teclear contra una app que no se ve puede mandarle un mensaje a la persona equivocada, y eso no se deshace.
+
+Para la Mac M4 esto significa que antes de activar la regla de autonomía, el operador debe añadir el binario del Gateway en System Settings → Privacy & Security → Accessibility y verificar con el preflight de arriba que el permiso quedó activo. Sin ese paso, la regla existe en el AGENTS.md pero no puede ejecutarse.
+
 ## Los límites que no cambian
 
 La autonomía cubre los diálogos de permiso para controlar la app, y nada más. Estos límites siguen firmes:

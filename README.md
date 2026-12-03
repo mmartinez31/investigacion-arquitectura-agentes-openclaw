@@ -21,3 +21,10 @@ Diseñar un sistema donde OpenClaw recibe instrucciones por Signal y garantiza q
 - `docs/01-capa-transporte-despacho.md` — cómo llega el mensaje al worker (Mac M1)
 - `docs/02-capa-inteligencia-tareas.md` — detección de tipo, spec gate, enforcement (Mac M4)
 - `docs/03-sintesis-arquitectura-completa.md` — cómo encajan ambas capas
+
+### Propuestas Mac M1
+
+- `docs/M1-01-protocolo-router.md` — protocolo de despacho del router
+- `docs/M1-02-work-state-registry.md` — registro de estado compartido entre workers
+- `docs/M1-03-visibilidad-y-control.md` — reglas de control y visibilidad del trabajo en curso
+- `docs/M1-04-autonomia-navegador-y-dialogos.md` — autonomía acotada en diálogos de permiso del navegador y apps

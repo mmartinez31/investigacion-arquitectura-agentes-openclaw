@@ -1,0 +1,21 @@
+{
+  "cartera": "sara | mariagabriela",
+  "archivo": "Nombre-Cuenta.docx",
+  "nombre": "Nombre de la cuenta",
+  "subtitulo": "Inteligencia comercial para plan de acercamiento - PhiDimensions",
+  "meta": "Cartera: <Sara|Mariagabriela> - <Mes Anio> - Clasificacion: <usuaria MuleSoft | sin MuleSoft (prospecto)> - Partner: <nombre | no identificado>",
+  "resumen": "2-4 frases de resumen ejecutivo.",
+  "resumen_bullets": ["bullet", "bullet", "bullet"],
+  "corp": [["Razon social","..."],["Grupo / respaldo","..."],["Industria","..."],["Domicilio","..."],["Dominio de correo","<dominio> (verificado)"],["Perfil ICP","..."]],
+  "fin": [["Dato","Valor","Fuente","Confianza"]],
+  "mulesoft": [["Clasificacion","..."],["Evidencia","..."],["Engagement comercial MuleSoft","..."],["Partner","..."]],
+  "stack_intro": "1-2 frases.",
+  "stack": [["Capa","Tecnologia","Senal / evidencia","Confianza"]],
+  "triangulacion": ["bullet de triangulacion de partner (grafo de conexiones)"],
+  "exec_table": [["Persona","Rol","Grado","in/usuario-o-(por capturar)"]],
+  "exec_detalle": [{"titulo":"Nombre, Rol (por que importa)","bullets":["..."]}],
+  "contacto_intro": "Estado de los contactos: que se capturo, con que fuente y confianza, dominio corporativo verificado.",
+  "contactos": [["Persona","email@dominio o formato inferido etiquetado","+57 ... o Pendiente","LinkedIn in/...","Verificado (Apollo/Lusha, fecha) | Pendiente"]],
+  "plan": ["bullet de plan de acercamiento"],
+  "fuentes": ["bullet: como se obtuvo/verifico cada bloque, con fuente, fecha y confianza"]
+}

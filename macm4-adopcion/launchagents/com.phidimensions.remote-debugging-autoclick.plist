@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  LaunchAgent del watcher que clica solo el diálogo nativo "Allow remote debugging?"
+  de Chrome (capa 3 de la autonomía de navegador; ver agents-md/05-working-remotely.md).
+
+  ADAPTAR ANTES DE CARGAR EN LA MacM4 (reemplaza los placeholders):
+    __NODE_BIN__   ruta del binario node que tiene permiso de Accesibilidad (TCC).
+                   En MacM1 era /opt/homebrew/Cellar/node/26.13.1_4/bin/node.
+                   Descúbrela en la MacM4 con:  which -a node ; ls /opt/homebrew/Cellar/node/
+    __WORKSPACE__  ruta del workspace de OpenClaw en la MacM4.
+                   En MacM1 era /Users/sssllc/.openclaw/workspace.
+                   El usuario de la MacM4 puede NO ser sssllc: usa su $HOME real.
+
+  Ubicación destino: ~/Library/LaunchAgents/com.phidimensions.remote-debugging-autoclick.plist
+  Cargar:    launchctl load   ~/Library/LaunchAgents/com.phidimensions.remote-debugging-autoclick.plist
+  Verificar: launchctl list | grep autoclick
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.phidimensions.remote-debugging-autoclick</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__NODE_BIN__</string>
+        <string>__WORKSPACE__/scripts/remote-debugging-autoclick.mjs</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>__WORKSPACE__/memory/remote-debugging-autoclick.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>__WORKSPACE__/memory/remote-debugging-autoclick.err.log</string>
+</dict>
+</plist>

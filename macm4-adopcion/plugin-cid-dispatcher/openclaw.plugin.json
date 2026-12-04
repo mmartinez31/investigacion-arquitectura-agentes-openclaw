@@ -1,0 +1,83 @@
+{
+  "id": "cid-dispatcher",
+  "name": "CID Dispatcher",
+  "description": "Despacho determinista de mensajes directos de Signal por Correlation ID (CID): ACK inmediato sin modelo, un worker por sesión CID con el modelo y el nivel de razonamiento que Miguel especifica en el mensaje. Regla 2026-11-30 (CID-78435149): si el mensaje no dice qué modelo usar y no hereda uno, el plugin lo pide en vez de adivinar (requireExplicitModel); razonamiento por defecto medium, nunca high salvo petición explícita (defaultThinking). Continuación al citar un CID y relay del resultado con el CID correcto.",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "channel": { "type": "string", "description": "Canal que atiende el plugin. Default: signal." },
+      "agentId": { "type": "string", "description": "Agente dueño de las sesiones de worker (agent:<agentId>:subagent:cid-...). Default: router." },
+      "allowFrom": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Remitentes atendidos (E.164 o uuid:...). Vacío = todos los remitentes que ya pasaron el allowFrom del canal."
+      },
+      "defaultModel": { "type": "string", "description": "Compatibilidad v1.0: si está y no hay models.light.model, es el modelo 'light'." },
+      "modelAliases": {
+        "type": "object",
+        "additionalProperties": { "type": "string" },
+        "description": "Compatibilidad v1.0 (prefijo 'opus: ...'). En v1.1 el prefijo se resuelve con models.catalog."
+      },
+      "models": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Selección de modelo y nivel de razonamiento por mensaje (ver model-select.js).",
+        "properties": {
+          "catalog": {
+            "type": "object",
+            "description": "Familias que se pueden pedir en el mensaje. Clave = familia (opus|sonnet|fable|haiku). Todos los modelos deben estar en agents.defaults.modelPolicy.allow.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "default": { "type": "string", "description": "Versión que se usa si el mensaje no la especifica (p. ej. '4.8')." },
+                "versions": {
+                  "type": "object",
+                  "additionalProperties": { "type": "string" },
+                  "description": "Versión -> id de modelo provider/model. Ej.: {'4.8': 'anthropic/claude-opus-4-8'}."
+                }
+              },
+              "required": ["versions"]
+            }
+          },
+          "heavy": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Perfil para tareas de análisis/documentos/texto largo cuando no hay directiva.",
+            "properties": {
+              "model": { "type": "string" },
+              "thinking": { "type": "string", "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] }
+            }
+          },
+          "light": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Perfil para consultas simples cuando no hay directiva.",
+            "properties": {
+              "model": { "type": "string" },
+              "thinking": { "type": "string", "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] }
+            }
+          },
+          "heavyMinChars": { "type": "integer", "minimum": 50, "description": "Longitud a partir de la cual un mensaje sin directiva va al perfil heavy (solo si requireExplicitModel=false). Default: 350." },
+          "requireExplicitModel": { "type": "boolean", "description": "Regla de Miguel (2026-11-30): si true (default), un mensaje que no especifica modelo y no hereda uno no se despacha; el plugin pide el modelo. Si false, usa la clasificación por reglas (heavy/light)." },
+          "defaultThinking": { "type": "string", "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], "description": "Nivel de razonamiento cuando el mensaje pide un modelo pero no un nivel. Default: medium. Nunca high salvo petición explícita." },
+          "heavyKeywords": { "type": "array", "items": { "type": "string" }, "description": "Sustituye la lista de señales de análisis de model-select.js (minúsculas, subcadenas)." },
+          "lightKeywords": { "type": "array", "items": { "type": "string" }, "description": "Sustituye la lista de señales de consulta simple de model-select.js." }
+        }
+      },
+      "requireExplicitModel": { "type": "boolean", "description": "Si es true, mensajes sin directiva de modelo explícita no se despachan: se le pide a Miguel que especifique el modelo. Default: false." },
+      "defaultThinking": { "type": "string", "enum": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"], "description": "Nivel de razonamiento que se usa cuando el usuario no especifica uno. Sobrescribe heavy.thinking y light.thinking (salvo que se configuren explícitamente). Default: null (usa los de cada perfil)." },
+      "maxWorkers": { "type": "integer", "minimum": 1, "description": "Workers simultáneos antes de encolar. Default: 3." },
+      "openclawBin": { "type": "string", "description": "Ruta del CLI openclaw usada para `agent` (lanzar workers) y `message send` (relay)." },
+      "workStateScript": { "type": "string", "description": "Ruta de scripts/work-state.sh." },
+      "stateFile": { "type": "string", "description": "Archivo donde el plugin persiste los jobs en vuelo y en cola para avisar tras un reinicio." },
+      "waitChunkMs": { "type": "integer", "minimum": 10000, "description": "Sin uso desde v1.1 (se conserva para no invalidar configs v1.0)." },
+      "maxRunMs": { "type": "integer", "minimum": 60000, "description": "Tiempo máximo de un worker; se pasa como --timeout a openclaw agent. Default: 6 h." },
+      "continuationLookupLimit": { "type": "integer", "minimum": 1 }
+    }
+  }
+}

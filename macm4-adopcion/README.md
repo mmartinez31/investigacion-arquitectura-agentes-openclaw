@@ -19,9 +19,19 @@ macm4-adopcion/
   launchagents/           plist del autoclick del diálogo Allow remote debugging
   agents-md/              extractos de AGENTS.md para pegar en el AGENTS.md de MacM4
   plugin-cid-dispatcher/  copia completa del plugin de despacho por CID
-  PROMPT-MACM4.md         prompt listo para pegarle al agente de la MacM4
+  PROMPT-MACM4.md         prompt de instalación completa (MacM4 sin ninguna base)
+  PROMPT-MACM4-DELTA.md   prompt de actualización rápida (solo cambios del 2026-12-04)
   README.md               este archivo
 ```
+
+## Qué prompt usar
+
+| Situación | Prompt |
+|---|---|
+| La MacM4 no tiene nada instalado todavía (primera vez). | `PROMPT-MACM4.md` (instalación completa). |
+| La MacM4 ya tiene la base (CID, work-state, watchdog, plugin base, skills viejos) y solo necesita las actualizaciones del 2026-12-04. | `PROMPT-MACM4-DELTA.md` (solo el delta). |
+
+El delta cubre cuatro bloques: (1) skills `autonomia-navegador-y-apps` y `razonamiento-operativo` actualizados, (2) script `skill-router.py` nuevo + sección de ruteo de skills en AGENTS.md, (3) política de Chrome + watcher autoclick + sección Working Remotely actualizada en AGENTS.md, y (4) actualización del plugin `cid-dispatcher` con la integración de skill-router (solo si la MacM4 atiende Signal).
 
 ## Rutas y valores que hay que adaptar (MacM1 usa el usuario `sssllc`)
 

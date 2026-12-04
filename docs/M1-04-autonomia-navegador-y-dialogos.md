@@ -154,43 +154,74 @@ El permiso de Accesibilidad de macOS (TCC) está otorgado al binario `node` de H
 
 Se carga con `launchctl load -w ~/Library/LaunchAgents/com.phidimensions.remote-debugging-autoclick.plist` y se verifica con `launchctl list | grep autoclick` (una línea con el label y exit code 0). `KeepAlive` lo resucita si muere; `RunAtLoad` lo arranca al iniciar sesión.
 
-### La esencia del watcher
+### La esencia del watcher (v2 — corrección 2026-12-03)
 
-El script (`scripts/remote-debugging-autoclick.mjs`, Node sin dependencias) corre un loop infinito: cada 2 segundos ejecuta un `osascript` hijo que busca, en todas las ventanas de «Google Chrome», un `sheet` cuyo name sea exactamente «Allow remote debugging?» y, si existe, presiona el botón Allow. Latencia de detección máxima ~2-3 s; medida end-to-end real ~1.5 s. Clica SOLO ese sheet: no toca el keychain «Chrome Safe Storage», ni diálogos TCC de macOS, ni ningún otro. Un watcher que clicara cosas genéricas sería un riesgo, no una ayuda. El log (`memory/remote-debugging-autoclick.log`) solo registra arranque, clics y errores, sin heartbeat por ciclo para no crecer sin límite. Ante `-25211` baja el ritmo a cada 60 s y loguea el error de permiso en vez de spamear.
+El script (`scripts/remote-debugging-autoclick.mjs`, Node sin dependencias) corre un loop infinito. En la corrección v2 del 2026-12-03, dos ajustes cambiaron su comportamiento respecto de la versión inicial del mismo día.
 
-El AppleScript que presiona el botón tiene un matiz que costó depurar: el botón «Allow» **no es hijo directo del sheet**, está anidado dentro de grupos (el diálogo es un web-view de Chrome, no una hoja nativa clásica). Además, el patrón de iteración importa: hay que `set ec to entire contents of sh` (asignar a una variable **antes** de iterar); si se itera `entire contents of sh` inline en el `repeat`, las referencias no resuelven y la lectura de `title` falla en silencio. Una vez asignado, se recorre `ec` y se presiona el elemento cuyo `title` es exactamente «Allow» (único en ese sheet: los headings dicen «Allow remote debugging?», no «Allow»; `name` y `description` del botón vienen vacíos, solo `title` sirve). El núcleo del AppleScript:
+El primero es el intervalo: de 2 segundos bajó a 1 segundo. El motivo es que el diálogo se recrea con cada attach CDP y Miguel puso como techo 5 segundos de espera; con un loop de 2 s el margen era estrecho y dependía de la latencia de cada ciclo. Con 1 s hay margen suficiente con ciclos normales.
+
+El segundo es el alcance del barrido. La versión inicial buscaba solo en las ventanas del proceso "Google Chrome". En la práctica, una segunda instancia de Chrome (por ejemplo el perfil `openclaw` del Gateway) puede tener un nombre de proceso distinto según cómo la lanzó el sistema, y el sheet puede colgar de esa ventana. Por eso el barrido recorre ahora `every application process whose background only is false`: todos los procesos visibles de la máquina. Si en cualquiera de esos procesos existe un `sheet` cuyo name sea exactamente «Allow remote debugging?», el watcher hace AXPress en el botón Allow. Latencia de detección máxima ~1-2 s; medida end-to-end real ~1.5 s. Clica SOLO ese sheet: no toca el keychain «Chrome Safe Storage», ni diálogos TCC de macOS, ni ningún otro. Un watcher que clicara cosas genéricas sería un riesgo, no una ayuda. El log (`memory/remote-debugging-autoclick.log`) solo registra arranque, clics y errores, sin heartbeat por ciclo para no crecer sin límite. Ante `-25211` baja el ritmo a cada 60 s y loguea el error de permiso en vez de spamear.
+
+El AppleScript que presiona el botón tiene un matiz que costó depurar: el botón «Allow» **no es hijo directo del sheet**, está anidado dentro de grupos (el diálogo es un web-view de Chrome, no una hoja nativa clásica). Además, el patrón de iteración importa: hay que `set ec to entire contents of sh` (asignar a una variable **antes** de iterar); si se itera `entire contents of sh` inline en el `repeat`, las referencias no resuelven y la lectura de `title` falla en silencio. Una vez asignado, se recorre `ec` y se presiona el elemento cuyo `title` es exactamente «Allow» (único en ese sheet: los headings dicen «Allow remote debugging?», no «Allow»; `name` y `description` del botón vienen vacíos, solo `title` sirve). En v2 el barrido ya no está encerrado en un bloque `tell process "Google Chrome"` sino en un loop sobre todos los procesos visibles. El núcleo del AppleScript actualizado:
 
 ```applescript
+set didClick to false
+set sawSheet to false
 tell application "System Events"
-  if not (exists process "Google Chrome") then return "NOCHROME"
-  tell process "Google Chrome"
-    repeat with w in windows
-      try
-        if (exists sheet 1 of w) then
-          set sh to sheet 1 of w
-          if (name of sh is "Allow remote debugging?") then
-            set ec to entire contents of sh
-            repeat with el in ec
-              try
-                if ((title of el) as text is "Allow") then
-                  perform action "AXPress" of el
-                  return "CLICKED"
-                end if
-              end try
-            end repeat
-          end if
-        end if
-      end try
-    end repeat
-    return "NONE"
-  end tell
+  set procs to every application process whose background only is false
 end tell
+repeat with p in procs
+  tell application "System Events"
+    try
+      repeat with w in (windows of p)
+        try
+          if (exists sheet 1 of w) then
+            set sh to sheet 1 of w
+            if (name of sh is "Allow remote debugging?") then
+              set sawSheet to true
+              set ec to entire contents of sh
+              repeat with el in ec
+                try
+                  if ((title of el) as text is "Allow") then
+                    perform action "AXPress" of el
+                    set didClick to true
+                    exit repeat
+                  end if
+                end try
+              end repeat
+            end if
+          end if
+        end try
+      end repeat
+    end try
+  end tell
+  if didClick then exit repeat
+end repeat
+if didClick then
+  return "CLICKED"
+else if sawSheet then
+  return "CLICKED_NOBTN"
+else
+  return "NONE"
+end if
 ```
 
 ### Prueba end-to-end y criterio de <5 s
 
 La prueba disparó el diálogo con un attach CDP real al Chrome de Miguel (handshake WebSocket al endpoint de `DevToolsActivePort`, sin header Origin, que es lo que hace aparecer el prompt) y midió, por los timestamps del log, cuánto tardó el watcher en clicarlo. Dos corridas consecutivas dieron **1.58 s y 1.55 s** entre la aparición del sheet y el clic, con el sheet cerrado y cero sheets restantes verificados por System Events. Criterio de Miguel (sheet cerrado en <5 s sin intervención): cumplido con margen.
 
+### Regla de causa y verificación (2026-12-03)
+
+El diálogo «Allow remote debugging?» tiene una causa única y conocida: cada attach CDP al Chrome de Miguel, ya sea a través de la herramienta `browser` con `profile="user"`, un curl directo al `DevToolsActivePort`, o la conexión WebSocket del bridge. No es un evento aleatorio ni intermitente. Esa certeza sobre la causa tiene una consecuencia operativa directa que el watcher por sí solo no resuelve: si un worker hace un attach y sigue trabajando a ciegas, puede actuar sobre un Chrome que está bloqueado esperando que alguien clique el diálogo que ese mismo attach acaba de disparar.
+
+La regla es que toda acción que haga un attach debe verificar inmediatamente después si el sheet apareció en cualquier proceso y cualquier pantalla, y clicarlo si el watcher no lo mató ya. La secuencia correcta de un attach es: attach, chequear sheet, clicar si existe, continuar. Nunca attach y seguir a ciegas. Esta regla no reemplaza al watcher: el watcher es la defensa pasiva que actúa aunque el worker no lo haga. La regla de verificación es la defensa activa: el worker confirma que el camino está limpio antes de continuar, y no delega esa confirmación implícitamente al watcher.
+
+Mientras el Chrome de Miguel no se haya reiniciado con la política `RemoteDebuggingAllowed` cargada, cada attach repite el prompt. La forma de reducir los prompts que Miguel ve no es solo reaccionar más rápido al diálogo (eso lo hace el watcher), sino minimizar la cantidad de attaches: reusar una sola conexión CDP en vez de reconectar por cada operación. El watcher cubre el caso en que el prompt aparezca igual; el reuso de conexión hace que aparezca menos.
+
+Esta regla está registrada como punto 5 del procedimiento ejecutable en `/Users/sssllc/.openclaw/workspace/skills/autonomia-navegador-y-apps/SKILL.md`. La Mac M4 debe incorporarla en su skill equivalente no como texto decorativo sino como parte del checklist que corre un worker cada vez que hace un attach CDP.
+
 ### Cómo lo adopta la Mac M4
 
 La Mac M4 replica las tres piezas: el script Node (adaptando la ruta del binario node de Homebrew a la versión instalada en M4, porque el TCC está atado a ese path exacto), el plist del LaunchAgent (con el Label, RunAtLoad y KeepAlive), y la carga con launchctl más la verificación `launchctl list | grep autoclick`. El punto no negociable es que el plist ejecute el **node autorizado** en Accesibilidad como programa, nunca un shell que llame osascript, o el watcher morirá en `-25211`. Y el watcher debe clicar exclusivamente el sheet «Allow remote debugging?»; cualquier generalización a otros diálogos requiere aprobación explícita del usuario.
+
+Respecto de la versión v1 del mismo día, la Mac M4 debe tomar el watcher en su versión v2: intervalo de 1 s (no 2 s) y barrido de todos los procesos visibles (`every application process whose background only is false`), no solo del proceso "Google Chrome". El script fuente en `/Users/sssllc/.openclaw/workspace/scripts/remote-debugging-autoclick.mjs` ya refleja ambos cambios y sirve como referencia de verdad. Además, la Mac M4 debe incorporar la regla de causa y verificación en el skill de autonomía de navegador: el worker que hace el attach es responsable de verificar que el sheet no quedó abierto antes de continuar, y el reuso de la conexión CDP reduce la frecuencia con que el prompt aparece en primer lugar.

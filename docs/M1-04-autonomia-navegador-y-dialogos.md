@@ -113,3 +113,84 @@ Una tarea de navegador o de UI solo se reporta terminada con evidencia visual: u
 Para aplicar esta regla en su propia configuración, la Mac M4 necesita tres piezas. Primero, la regla escrita en su AGENTS.md (o equivalente), en la sección de trabajo remoto, con el supersede explícito respecto de cualquier Deny previo para apps que el usuario pidió operar. Segundo, el skill ejecutable que empaqueta el procedimiento de detección y clic, para que el agente no lo reinvente en cada run; en la Mac M1 vive en `skills/autonomia-navegador-y-apps/SKILL.md` del workspace. Tercero, la distinción de niveles bien marcada: permiso de actividad (lo da el usuario al pedir) frente a permiso de control de la app (lo aprueba el agente solo), con los límites duros intactos para que la autonomía no se lea como barra libre.
 
 A eso se suman, desde la actualización del 2026-12-03, las tres capas del navegador abierto. La Mac M4 debe aplicar la política de Chrome que elimina el diálogo de remote debugging de raíz, con el comando exacto `defaults write com.google.Chrome RemoteDebuggingAllowed -bool true` (surte efecto tras reiniciar Chrome, verificable en chrome://policy). Debe dejar escrito en su skill y en su AGENTS.md que la herramienta `browser` solo opera el navegador del usuario con `profile="user"` y que sin perfil lanza una instancia headless propia prohibida para operar el Chrome del usuario, con el chequeo previo de `DevToolsActivePort`. Y debe adoptar la regla de cierre: toda tarea de navegador se reporta terminada solo con screenshot de evidencia, o se cierra como bloqueo registrado con ruta de reparación, nunca a medias.
+
+## Actualización 2026-12-03 (tarde): watcher permanente del diálogo de remote debugging
+
+El mismo 2026-12-03, Miguel puso una barra dura: «Es inaceptable que el mensaje de "Allow remote debugging?" se quede abierto más de 5 segundos». La Capa 2 de arriba (la política `RemoteDebuggingAllowed`) elimina el diálogo de raíz, pero solo tras el próximo reinicio del Chrome del usuario, y no cubre perfiles o instancias de Chrome donde la política no aplique. El parche que quedaba para esa ventana era el clicker ad-hoc: un worker, al atacar un flujo de browser, lanzaba un loop corto que clicaba Allow. El problema de fondo del clicker ad-hoc es que **depende de que el worker se acuerde de lanzarlo**. Si la tarea no era de browser, o el worker no previó el diálogo, el prompt se quedaba abierto hasta que alguien lo viera. Eso es exactamente lo que Miguel declaró inaceptable.
+
+La respuesta es subir la defensa un nivel: un **watcher permanente a nivel de máquina**, independiente de cualquier worker, que corre siempre y cierra el diálogo en menos de 5 segundos cada vez que aparece. Pasa a ser el Nivel 2 de una defensa en tres capas: (1) la política de plataforma que lo elimina de raíz tras reiniciar Chrome, (2) el watcher permanente que lo clica en <5 s mientras tanto y en cualquier perfil, (3) el clicker ad-hoc del worker, degradado a último recurso solo si el watcher no corre.
+
+### El detalle TCC que hace o rompe el watcher
+
+El permiso de Accesibilidad de macOS (TCC) está otorgado al binario `node` de Homebrew (`/opt/homebrew/Cellar/node/26.13.1_4/bin/node`). La clave es cómo se hereda esa responsabilidad: un `osascript` lanzado como **hijo de ese node** hereda el TCC del padre y puede operar System Events. Un `osascript` lanzado por otro camino (por ejemplo, un `bash` invocado directamente por launchd) corre bajo una responsabilidad TCC distinta y devuelve `-25211` («osascript is not allowed assistive access»). Por eso el LaunchAgent no puede ejecutar un shell script que llame osascript: debe ejecutar **node como programa**, y que node lance osascript como hijo. Este es el detalle que convierte un watcher que funciona en uno que falla en silencio.
+
+### El plist completo
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.phidimensions.remote-debugging-autoclick</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/opt/homebrew/Cellar/node/26.13.1_4/bin/node</string>
+        <string>/Users/sssllc/.openclaw/workspace/scripts/remote-debugging-autoclick.mjs</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>/Users/sssllc/.openclaw/workspace/memory/remote-debugging-autoclick.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/sssllc/.openclaw/workspace/memory/remote-debugging-autoclick.err.log</string>
+</dict>
+</plist>
+```
+
+Se carga con `launchctl load -w ~/Library/LaunchAgents/com.phidimensions.remote-debugging-autoclick.plist` y se verifica con `launchctl list | grep autoclick` (una línea con el label y exit code 0). `KeepAlive` lo resucita si muere; `RunAtLoad` lo arranca al iniciar sesión.
+
+### La esencia del watcher
+
+El script (`scripts/remote-debugging-autoclick.mjs`, Node sin dependencias) corre un loop infinito: cada 2 segundos ejecuta un `osascript` hijo que busca, en todas las ventanas de «Google Chrome», un `sheet` cuyo name sea exactamente «Allow remote debugging?» y, si existe, presiona el botón Allow. Latencia de detección máxima ~2-3 s; medida end-to-end real ~1.5 s. Clica SOLO ese sheet: no toca el keychain «Chrome Safe Storage», ni diálogos TCC de macOS, ni ningún otro. Un watcher que clicara cosas genéricas sería un riesgo, no una ayuda. El log (`memory/remote-debugging-autoclick.log`) solo registra arranque, clics y errores, sin heartbeat por ciclo para no crecer sin límite. Ante `-25211` baja el ritmo a cada 60 s y loguea el error de permiso en vez de spamear.
+
+El AppleScript que presiona el botón tiene un matiz que costó depurar: el botón «Allow» **no es hijo directo del sheet**, está anidado dentro de grupos (el diálogo es un web-view de Chrome, no una hoja nativa clásica). Además, el patrón de iteración importa: hay que `set ec to entire contents of sh` (asignar a una variable **antes** de iterar); si se itera `entire contents of sh` inline en el `repeat`, las referencias no resuelven y la lectura de `title` falla en silencio. Una vez asignado, se recorre `ec` y se presiona el elemento cuyo `title` es exactamente «Allow» (único en ese sheet: los headings dicen «Allow remote debugging?», no «Allow»; `name` y `description` del botón vienen vacíos, solo `title` sirve). El núcleo del AppleScript:
+
+```applescript
+tell application "System Events"
+  if not (exists process "Google Chrome") then return "NOCHROME"
+  tell process "Google Chrome"
+    repeat with w in windows
+      try
+        if (exists sheet 1 of w) then
+          set sh to sheet 1 of w
+          if (name of sh is "Allow remote debugging?") then
+            set ec to entire contents of sh
+            repeat with el in ec
+              try
+                if ((title of el) as text is "Allow") then
+                  perform action "AXPress" of el
+                  return "CLICKED"
+                end if
+              end try
+            end repeat
+          end if
+        end if
+      end try
+    end repeat
+    return "NONE"
+  end tell
+end tell
+```
+
+### Prueba end-to-end y criterio de <5 s
+
+La prueba disparó el diálogo con un attach CDP real al Chrome de Miguel (handshake WebSocket al endpoint de `DevToolsActivePort`, sin header Origin, que es lo que hace aparecer el prompt) y midió, por los timestamps del log, cuánto tardó el watcher en clicarlo. Dos corridas consecutivas dieron **1.58 s y 1.55 s** entre la aparición del sheet y el clic, con el sheet cerrado y cero sheets restantes verificados por System Events. Criterio de Miguel (sheet cerrado en <5 s sin intervención): cumplido con margen.
+
+### Cómo lo adopta la Mac M4
+
+La Mac M4 replica las tres piezas: el script Node (adaptando la ruta del binario node de Homebrew a la versión instalada en M4, porque el TCC está atado a ese path exacto), el plist del LaunchAgent (con el Label, RunAtLoad y KeepAlive), y la carga con launchctl más la verificación `launchctl list | grep autoclick`. El punto no negociable es que el plist ejecute el **node autorizado** en Accesibilidad como programa, nunca un shell que llame osascript, o el watcher morirá en `-25211`. Y el watcher debe clicar exclusivamente el sheet «Allow remote debugging?»; cualquier generalización a otros diálogos requiere aprobación explícita del usuario.

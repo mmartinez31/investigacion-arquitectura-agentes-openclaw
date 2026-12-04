@@ -28,3 +28,4 @@ Diseñar un sistema donde OpenClaw recibe instrucciones por Signal y garantiza q
 - `docs/M1-02-work-state-registry.md` — registro de estado compartido entre workers
 - `docs/M1-03-visibilidad-y-control.md` — reglas de control y visibilidad del trabajo en curso
 - `docs/M1-04-autonomia-navegador-y-dialogos.md` — autonomía acotada en diálogos de permiso del navegador y apps
+- `docs/M1-05-skill-router-por-prompt.md` — router que analiza el prompt y carga las skills necesarias sin que el usuario las invoque

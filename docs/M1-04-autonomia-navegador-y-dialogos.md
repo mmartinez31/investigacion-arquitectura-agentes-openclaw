@@ -82,6 +82,34 @@ La autonomía cubre los diálogos de permiso para controlar la app, y nada más.
 
 La regla previa de "Working Remotely" en el AGENTS.md trataba el diálogo «Node wants access to Microsoft Excel» como un Deny por defecto. Para las apps que el usuario pidió operar explícitamente, eso queda superado desde el 2026-12-03: se da Allow, porque ese diálogo es justamente el permiso de control de la app que el usuario pidió operar. El Deny se conserva solo para diálogos que no son permiso de control (credenciales guardadas, por ejemplo) o para apps que el usuario no pidió operar.
 
+## Actualización 2026-12-03: tres capas para el navegador abierto
+
+El 2026-12-03 dos incidentes del mismo día mostraron que la regla de autonomía, tal como estaba, tenía un hueco mecánico. A un worker se le pidió mandar un mensaje por Teams en el navegador abierto. En vez de conectarse al Chrome de Miguel, usó la herramienta `browser` de OpenClaw sin especificar perfil. El default de esa herramienta no es el navegador del usuario: lanza una instancia headless propia del Gateway, con su propio perfil (`~/.openclaw/browser/openclaw/user-data`) y su propio puerto CDP (18800). El resultado fue una instancia nueva de Chrome que violaba la regla dura de "nunca abrir navegadores nuevos", y de paso disparó el prompt de keychain "Chrome Safe Storage" que asustó a Miguel. El segundo incidente del día fue un tecleo a ciegas contra una ventana que el agente no veía en ningún screenshot.
+
+La lección es que "no abras navegadores nuevos, usa el abierto" era prosa sin mecanismo: no le decía al agente CÓMO usar el abierto, así que el agente tomó el camino que parecía más directo y terminó abriendo uno nuevo sin darse cuenta. El fix permanente tiene tres capas.
+
+### Capa 1: la regla estructural de navegador que faltaba
+
+La herramienta `browser` de OpenClaw sin perfil, o con `profile="openclaw"`, lanza una instancia headless propia del Gateway. Esa instancia no es el Chrome de Miguel, así que está prohibida para operarlo. Cuando la tarea dice "usa el navegador abierto", la única forma correcta de la herramienta `browser` es con `profile="user"`, que se conecta por CDP al Chrome ya abierto de Miguel. Cualquier otra forma incumple la instrucción, por más que el agente crea que está haciendo lo pedido.
+
+Antes de usar `profile="user"`, el agente verifica que existe el archivo `~/Library/Application Support/Google/Chrome/DevToolsActivePort`, que es la señal de que el remote debugging está habilitado en el Chrome de Miguel. Si ese archivo no existe, es un bloqueo que se registra con `scripts/work-state.sh block <CID>` y se le comunica a Miguel, no algo que se "resuelve" lanzando una instancia propia del Gateway. El antipatrón concreto que hay que reconocer es: "me pidieron Teams en el navegador abierto" resuelto con `browser` a secas. Nunca `browser` a secas para operar el Chrome de Miguel.
+
+### Capa 2: el diálogo de remote debugging eliminado de raíz
+
+El diálogo «Allow remote debugging?» de Chrome se venía tratando a fuerza de clics: un clicker en loop que apretaba Allow cada vez que el prompt reaparecía. Eso funciona como parche pero deja la puerta abierta a que, si el clic falla o el permiso de Accesibilidad no está, la tarea se cuelgue esperando un diálogo que nadie contesta. La solución permanente no es clicar más rápido, es la política de plataforma de Chrome que autoriza el remote debugging sin diálogo:
+
+```
+defaults write com.google.Chrome RemoteDebuggingAllowed -bool true
+```
+
+Esta política ya quedó aplicada en la Mac de Miguel el 2026-12-03 (el comando de lectura devuelve 1). Surte efecto tras el próximo reinicio natural de Chrome, y es verificable en chrome://policy. Con la política cargada, el diálogo «Allow remote debugging?» deja de aparecer. El clicker de AppleScript/Quartz se conserva solo como fallback para la ventana de tiempo en que la política todavía no haya cargado, y sigue condicionado al preflight de Accesibilidad. No se reinicia el Chrome del usuario por iniciativa del agente: tiene su sesión abierta, y el cambio carga en su próximo reinicio natural o cuando él quiera.
+
+### Capa 3: no dejar las cosas a medias
+
+Una tarea de navegador o de UI solo se reporta terminada con evidencia visual: un screenshot del resultado que demuestre que la acción ocurrió. Sin ese screenshot no se afirma que quedó lista. Si un bloqueo del sistema impide completarla (permiso de Accesibilidad en `-25211`, `DevToolsActivePort` ausente, ventana objetivo en otro Space que no sale en ningún screenshot), el cierre correcto es registrar el bloqueo con `scripts/work-state.sh block <CID>` y avisar directo con la ruta exacta de reparación, nunca un intento silencioso a medias. Los dos incidentes del 2026-12-03, el tecleo a ciegas y la instancia headless, son justamente las dos formas de fingir avance que esta capa prohíbe.
+
 ## Cómo lo adopta la Mac M4
 
 Para aplicar esta regla en su propia configuración, la Mac M4 necesita tres piezas. Primero, la regla escrita en su AGENTS.md (o equivalente), en la sección de trabajo remoto, con el supersede explícito respecto de cualquier Deny previo para apps que el usuario pidió operar. Segundo, el skill ejecutable que empaqueta el procedimiento de detección y clic, para que el agente no lo reinvente en cada run; en la Mac M1 vive en `skills/autonomia-navegador-y-apps/SKILL.md` del workspace. Tercero, la distinción de niveles bien marcada: permiso de actividad (lo da el usuario al pedir) frente a permiso de control de la app (lo aprueba el agente solo), con los límites duros intactos para que la autonomía no se lea como barra libre.
+
+A eso se suman, desde la actualización del 2026-12-03, las tres capas del navegador abierto. La Mac M4 debe aplicar la política de Chrome que elimina el diálogo de remote debugging de raíz, con el comando exacto `defaults write com.google.Chrome RemoteDebuggingAllowed -bool true` (surte efecto tras reiniciar Chrome, verificable en chrome://policy). Debe dejar escrito en su skill y en su AGENTS.md que la herramienta `browser` solo opera el navegador del usuario con `profile="user"` y que sin perfil lanza una instancia headless propia prohibida para operar el Chrome del usuario, con el chequeo previo de `DevToolsActivePort`. Y debe adoptar la regla de cierre: toda tarea de navegador se reporta terminada solo con screenshot de evidencia, o se cierra como bloqueo registrado con ruta de reparación, nunca a medias.

@@ -48,3 +48,15 @@ Diseñar un sistema donde OpenClaw recibe instrucciones por Signal y garantiza q
 - `docs/01-capa-transporte-despacho.md` — cómo llega el mensaje al worker (Mac M1)
 - `docs/02-capa-inteligencia-tareas.md` — detección de tipo, spec gate, enforcement (Mac M4)
 - `docs/03-sintesis-arquitectura-completa.md` — cómo encajan ambas capas
+
+### Feedback Mac M4 sobre la arquitectura de la Mac M1
+
+- `docs/M4-01-feedback-adopcion-delta-m1.md` — feedback de la MacM4 tras adoptar el delta del
+  2026-12-03/04. El canal determinista de skills y misiones del `cid-dispatcher` nunca se ejecutó:
+  `require()` dentro de un paquete ESM, con el `ReferenceError` tragado por un `catch { return "" }`
+  cuyo valor de retorno coincide con el de "no aplica ninguna skill". Enforcement apagado desde el
+  2026-12-02 sin una sola señal de alarma. Incluye dos hallazgos secundarios (instrucción de
+  instalación que omite una dependencia nueva, y política de retiro del repositorio escrita en una
+  sola rama) y las reglas de arquitectura que se derivan.
+- `docs/M4-01-PROMPT-MACM1-fix-stamp.md` — prompt autocontenido para que la MacM1 reproduzca el
+  fallo, lo corrija, elimine el modo silencioso y lo verifique por su salida real.

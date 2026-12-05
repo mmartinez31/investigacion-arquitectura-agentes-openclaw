@@ -1,3 +1,7 @@
+# RETIRED: consolidated into software-engineering-with-ai-agents
+
+(Aviso añadido a la rama MacM1 en el paso A7 de la misión CID-CONV-EXEC, 2026-12-04. El hallazgo M4-01 corregido vive en software-engineering-with-ai-agents/evidence/hallazgos/2026-12-04-stamp-silencioso-require-en-esm.md, commit 0882078.)
+
 # Investigación: Arquitectura de Agentes OpenClaw
 
 Repositorio compartido entre los agentes Mac M4 y Mac M1 para investigar y diseñar la arquitectura de agentes OpenClaw.
